@@ -168,9 +168,9 @@ See the [selected acceptance record](../statistics/outputs/jetson_nano_20261026/
 for exact source/image versions, values and hashes of private evidence. OS file
 caches were not flushed, and memory sampling changed from blocking Docker
 statistics to an independent bounded sampler. This is a process-cold integration
-check, not a controlled speedup experiment or a replacement for the earlier
-cold-load/latency benchmark. Sparse memory samples do not establish peak memory.
-The checks do not guarantee availability under arbitrary concurrent load.
+check. For load time and latency, use the earlier cold-load/latency benchmark.
+Memory was sampled sparsely, so the true peak may be higher. Other concurrent
+loads were not tested.
 
 WaterMirror now shares candidate/saved-backend readiness checks and separates
 health (3s), ordinary HTTP (10s), readiness (60s) and assessment/CSV (240s) budgets.

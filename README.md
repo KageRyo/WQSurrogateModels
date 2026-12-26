@@ -37,7 +37,7 @@ This project is part of a two-repository system:
 - `surrogate model`: a regression model trained to approximate WQI5 scores from the same five indicators.
 - `complete-input model`: a model that requires all five indicators: `DO`, `BOD`, `NH3N`, `EC`, and `SS`.
 - `missing-indicator experiment`: an experiment that evaluates model behavior when one or more indicators are unavailable. Complete-input artifacts are not incomplete-input models.
-- `107-window stress test`: a repository-specific synthetic perturbation analysis over consecutive external hold-out windows. It is not a new validation method and should not be called cross-validation.
+- `107-window stress test`: a repository-specific synthetic perturbation analysis over consecutive external hold-out windows. It is not cross-validation.
 
 ## Architecture
 

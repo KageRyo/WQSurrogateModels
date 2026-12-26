@@ -6,8 +6,7 @@ deterministic index.
 ## Framing
 
 Direct WQI5 computation remains the reference method when all five indicators
-are available. The reduced-indicator experiment does not claim that machine
-learning is more mathematically correct than the WQI5 formula. Instead, it tests
+are available. The reduced-indicator experiment tests
 whether surrogate regressors remain useful when measurement constraints make
 some indicators unavailable, delayed, noisy, or costly to collect.
 
