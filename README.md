@@ -377,7 +377,6 @@ Repeated validation uses stratified random splits over WQI5 categories with seed
 The Apache License 2.0 applies to the source code and documentation included in
 the current repository, unless otherwise stated. See [`LICENSE`](LICENSE).
 
-It does not grant any rights to research datasets, trained model artifacts, or
-other materials that are not distributed with this repository. Obtain
-monitoring data from the official information network and comply with the
-applicable source terms.
+The license covers only what is in this repository. Research datasets, trained
+models, and other materials kept elsewhere are not included. Get monitoring
+data from the official information network and follow its terms.
