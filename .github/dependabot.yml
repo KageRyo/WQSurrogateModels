@@ -76,3 +76,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # The images stay on Python 3.11: the locked packages have no builds for
+    # newer versions. Updates to the 3.11 image itself still arrive.
+    ignore:
+      - dependency-name: "python"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-major"
