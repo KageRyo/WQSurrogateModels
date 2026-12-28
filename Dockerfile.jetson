@@ -1,7 +1,7 @@
 # CPU inference on Jetson Nano (ARM64); no JetPack CUDA dependency.
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-FROM python:3.11-slim-bookworm@sha256:f06d01d4ba3f8ad5af45a3ec87df19c1d317d8e8961edc0fabda61811af6f7cf
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
