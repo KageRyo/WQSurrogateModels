@@ -11,6 +11,8 @@ from .enums import ModelTypeEnum
 
 load_dotenv()
 
+MAX_PORT = 65535
+
 
 class SettingsConfigurationError(ValueError):
     """Raised when a supported environment variable has an invalid value."""
@@ -28,7 +30,14 @@ def parse_bool_env(name: str, default: bool = False) -> bool:
     raise SettingsConfigurationError(f"{name} must be a boolean value.")
 
 
-def parse_integer_env(name: str, default: int, *, minimum: int = 0, env: Mapping[str, str] | None = None) -> int:
+def parse_integer_env(
+    name: str,
+    default: int,
+    *,
+    minimum: int = 0,
+    maximum: int | None = None,
+    env: Mapping[str, str] | None = None,
+) -> int:
     value = (env or os.environ).get(name)
     if value is None:
         return default
@@ -38,6 +47,8 @@ def parse_integer_env(name: str, default: int, *, minimum: int = 0, env: Mapping
         raise SettingsConfigurationError(f"{name} must be an integer.") from exc
     if parsed < minimum:
         raise SettingsConfigurationError(f"{name} must be at least {minimum}.")
+    if maximum is not None and parsed > maximum:
+        raise SettingsConfigurationError(f"{name} must be at most {maximum}.")
     return parsed
 
 
@@ -77,6 +88,7 @@ class Settings:
     auto_port: bool = False
     dataset_path: Path | None = None
     require_dataset_for_readiness: bool = False
+    # Nothing reads these two. They stay so that existing callers keep working.
     preferred_artifact_size: str = "50000"
     request_timeout_ms: int = 10000
     cors_allow_origins: tuple[str, ...] = ("*",)
@@ -112,7 +124,7 @@ class Settings:
             production_manifest_path=manifest_path,
             default_model=parse_model_type_env(values),
             api_host=values.get("API_HOST", "0.0.0.0"),
-            api_port=parse_integer_env("API_PORT", 8001, minimum=1, env=values),
+            api_port=parse_integer_env("API_PORT", 8001, minimum=1, maximum=MAX_PORT, env=values),
             auto_port=parse_bool_env("AUTO_PORT", default=False) if env is None else _parse_bool_value(values, "AUTO_PORT", False),
             dataset_path=dataset_path,
             require_dataset_for_readiness=(
