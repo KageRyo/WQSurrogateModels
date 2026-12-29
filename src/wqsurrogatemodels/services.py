@@ -55,7 +55,7 @@ class WaterQualityService:
     def _dataset_is_available(self) -> bool:
         try:
             columns = pd.read_csv(self.settings.dataset_path, nrows=0).columns
-        except (FileNotFoundError, OSError, pd.errors.ParserError):
+        except (OSError, ValueError):
             return False
         return "Score" in columns
 
@@ -157,14 +157,15 @@ class WaterQualityService:
     def _load_dataset(self) -> pd.DataFrame:
         if self._dataset is None:
             try:
-                self._dataset = pd.read_csv(self.settings.dataset_path)
-                self._scores = self._dataset["Score"]
-            except (FileNotFoundError, OSError, pd.errors.ParserError, KeyError) as exc:
+                dataset = pd.read_csv(self.settings.dataset_path)
+                scores = pd.to_numeric(dataset["Score"])
+            except (OSError, ValueError, KeyError) as exc:
                 raise ApplicationError(
                     status_code=503,
                     code=ErrorCode.DATASET_UNAVAILABLE,
                     message="The required dataset is unavailable.",
                 ) from exc
+            self._dataset, self._scores = dataset, scores
         return self._dataset
 
     def _validate_record(self, record: dict[str, float]) -> list[str]:
