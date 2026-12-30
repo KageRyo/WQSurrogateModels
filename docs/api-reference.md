@@ -94,6 +94,8 @@ Example response:
 }
 ```
 
+All five measurements are required and must be finite numbers. A missing value, `NaN`, `Infinity`, or a number larger than `3.4e38` returns `422` with `invalid_assessment_input`. `DO` is the saturation percentage, not mg/L. A value outside the recommended range is still scored and is listed in `warnings`.
+
 ### `POST /api/v2/assessment/csv/summary`
 
 Accepts a CSV upload and returns a summary assessment.
@@ -104,6 +106,8 @@ Expected CSV header:
 DO,BOD,NH3N,EC,SS
 ```
 
+Every row needs a finite number in all five columns. A blank or non-numeric cell returns `400` with `invalid_csv` for the whole file, and so does a summary request for a file without data rows. Other columns are ignored.
+
 The optional multipart form field `model_type` uses one of the documented model
 type values. If omitted, the configured backend default is used.
 
@@ -112,7 +116,7 @@ type values. If omitted, the configured backend default is used.
 Accepts a CSV upload and returns per-row results.
 
 The response contains `scores` (one value per CSV row), `model_type`, and
-`latency_ms`.
+`latency_ms`. A file with only the header returns an empty `scores` list.
 
 ## Error Responses
 
