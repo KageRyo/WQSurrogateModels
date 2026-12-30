@@ -47,9 +47,7 @@ def test_reproduce_results_tiny_config(
         yaml.safe_dump(
             {
                 "dataset": str(subset_path),
-                "output_dir": str(output_dir.relative_to(project_root.parent))
-                if output_dir.is_relative_to(project_root.parent)
-                else str(output_dir),
+                "output_dir": str(output_dir),
                 "test_size": 0.2,
                 "seeds": [0],
                 "models": ["direct_wqi5", "lr"],

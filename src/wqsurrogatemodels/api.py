@@ -8,13 +8,18 @@ from fastapi import FastAPI, File, Form, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import FiniteFloat
 
 from .enums import ModelTypeEnum
 from .schemas import (
     AssessmentRequestSchema,
     AssessmentResponseSchema,
+    AssessmentRowsResponseSchema,
+    CategoriesResponseSchema,
     ErrorResponseSchema,
     HealthResponseSchema,
+    ModelsResponseSchema,
+    PercentileResponseSchema,
     ReadinessResponseSchema,
 )
 from .services import RuntimeConfigurationError, WaterQualityService
@@ -54,6 +59,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+# Starlette answers unhandled exceptions outside all other middleware. Catching
+# them here, before the layers below are added, keeps the CORS and request ID
+# headers on 500 responses.
+@app.middleware("http")
+async def unhandled_error_response(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:
+        log_api_error(request, 500, ErrorCode.INTERNAL_ERROR)
+        logger.exception("Unhandled application error")
+        return error_response(500, ErrorCode.INTERNAL_ERROR, "An unexpected server error occurred.")
+
+
 # CORS configuration for WaterMirror frontend
 app.add_middleware(
     CORSMiddleware,
@@ -61,6 +80,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=[REQUEST_ID_HEADER],
 )
 
 
@@ -125,11 +145,9 @@ async def request_validation_error_handler(request: Request, exc: RequestValidat
     )
 
 
-@app.exception_handler(Exception)
-async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    log_api_error(request, 500, ErrorCode.INTERNAL_ERROR)
-    logger.exception("Unhandled application error", exc_info=exc)
-    return error_response(500, ErrorCode.INTERNAL_ERROR, "An unexpected server error occurred.")
+def error_responses(*status_codes: int) -> dict[int | str, dict]:
+    """Document the shared error body for the status codes that a route can return."""
+    return {status_code: {"model": ErrorResponseSchema} for status_code in status_codes}
 
 
 @app.get("/", response_model=HealthResponseSchema)
@@ -157,7 +175,12 @@ async def health_v2() -> HealthResponseSchema:
     )
 
 
-@app.get("/api/v2/ready", response_model=ReadinessResponseSchema, tags=["v2"])
+@app.get(
+    "/api/v2/ready",
+    response_model=ReadinessResponseSchema,
+    responses={503: {"model": ReadinessResponseSchema}},
+    tags=["v2"],
+)
 def ready_v2(response: Response) -> ReadinessResponseSchema:
     """Report assessment dependency status separately from process health."""
     readiness = ReadinessResponseSchema(**service.readiness())
@@ -166,28 +189,48 @@ def ready_v2(response: Response) -> ReadinessResponseSchema:
     return readiness
 
 
-@app.get("/api/v2/models", tags=["v2"])
+@app.get("/api/v2/models", response_model=ModelsResponseSchema, tags=["v2"])
 def list_models_v2() -> dict:
     return {"models": service.list_models(), "default_model": service.settings.default_model}
 
 
-@app.get("/api/v2/percentile", tags=["v2"])
-def percentile_v2(score: float) -> dict:
+@app.get(
+    "/api/v2/percentile",
+    response_model=PercentileResponseSchema,
+    responses=error_responses(422, 503),
+    tags=["v2"],
+)
+def percentile_v2(score: FiniteFloat) -> dict:
     return {"percentile": service.calculate_percentile(score)}
 
 
-@app.get("/api/v2/categories", tags=["v2"])
+@app.get(
+    "/api/v2/categories",
+    response_model=CategoriesResponseSchema,
+    responses=error_responses(503),
+    tags=["v2"],
+)
 def categories_v2() -> dict:
     return {"data": service.category_distribution()}
 
 
-@app.post("/api/v2/assessment", response_model=AssessmentResponseSchema, tags=["v2"])
+@app.post(
+    "/api/v2/assessment",
+    response_model=AssessmentResponseSchema,
+    responses=error_responses(422, 503),
+    tags=["v2"],
+)
 def assess(payload: AssessmentRequestSchema, request: Request) -> AssessmentResponseSchema:
     request.state.model_type = payload.model_type.value
     return service.assess_single(payload)
 
 
-@app.post("/api/v2/assessment/csv/summary", response_model=AssessmentResponseSchema, tags=["v2"])
+@app.post(
+    "/api/v2/assessment/csv/summary",
+    response_model=AssessmentResponseSchema,
+    responses=error_responses(400, 422, 503),
+    tags=["v2"],
+)
 def assess_csv_summary(
     request: Request,
     file: UploadFile = File(...),
@@ -197,7 +240,12 @@ def assess_csv_summary(
     return service.assess_csv_summary(file, model_type=model_type)
 
 
-@app.post("/api/v2/assessment/csv/rows", tags=["v2"])
+@app.post(
+    "/api/v2/assessment/csv/rows",
+    response_model=AssessmentRowsResponseSchema,
+    responses=error_responses(400, 422, 503),
+    tags=["v2"],
+)
 def assess_csv_rows(
     request: Request,
     file: UploadFile = File(...),
@@ -225,32 +273,46 @@ async def status() -> HealthResponseSchema:
     )
 
 
-@app.get("/models", deprecated=True)
+@app.get("/models", response_model=ModelsResponseSchema, deprecated=True)
 def list_models() -> dict:
     """Deprecated: Use GET /api/v2/models instead."""
     return {"models": service.list_models(), "default_model": service.settings.default_model}
 
 
-@app.get("/percentile", deprecated=True)
-def percentile(score: float) -> dict:
+@app.get(
+    "/percentile",
+    response_model=PercentileResponseSchema,
+    responses=error_responses(422, 503),
+    deprecated=True,
+)
+def percentile(score: FiniteFloat) -> dict:
     """Deprecated: Use GET /api/v2/percentile instead."""
     return {"percentile": service.calculate_percentile(score)}
 
 
-@app.get("/categories", deprecated=True)
+@app.get(
+    "/categories", response_model=CategoriesResponseSchema, responses=error_responses(503), deprecated=True
+)
 def categories() -> dict:
     """Deprecated: Use GET /api/v2/categories instead."""
     return {"data": service.category_distribution()}
 
 
-@app.post("/predict", response_model=AssessmentResponseSchema, deprecated=True)
+@app.post(
+    "/predict", response_model=AssessmentResponseSchema, responses=error_responses(422, 503), deprecated=True
+)
 def predict(payload: AssessmentRequestSchema, request: Request) -> AssessmentResponseSchema:
     """Deprecated: Use POST /api/v2/assessment instead."""
     request.state.model_type = payload.model_type.value
     return service.assess_single(payload)
 
 
-@app.post("/score/total/", response_model=AssessmentResponseSchema, deprecated=True)
+@app.post(
+    "/score/total/",
+    response_model=AssessmentResponseSchema,
+    responses=error_responses(400, 422, 503),
+    deprecated=True,
+)
 def predict_total(
     request: Request,
     file: UploadFile = File(...),
@@ -261,7 +323,12 @@ def predict_total(
     return service.assess_csv_summary(file, model_type=model_type)
 
 
-@app.post("/score/all/", deprecated=True)
+@app.post(
+    "/score/all/",
+    response_model=AssessmentRowsResponseSchema,
+    responses=error_responses(400, 422, 503),
+    deprecated=True,
+)
 def predict_all(
     request: Request,
     file: UploadFile = File(...),

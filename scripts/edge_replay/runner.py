@@ -22,6 +22,8 @@ from edge_replay.schema import ReplayJob, safe_local_path
 from edge_replay.worker import sha256
 
 ROOT = Path(__file__).resolve().parents[2]
+# Linux socket paths hold 107 bytes, and ssh first binds the path plus a 17-byte suffix.
+MAX_CONTROL_PATH_BYTES = 90
 
 
 def safe_remote_path(value):
@@ -55,6 +57,12 @@ class Remote:
         control = str(safe_local_path(control)) if control else None
         self.options = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=10"]
         if control:
+            size = len(os.fsencode(control))
+            if size > MAX_CONTROL_PATH_BYTES:
+                raise ValueError(
+                    f"SSH control path is {size} bytes, but ssh supports at most {MAX_CONTROL_PATH_BYTES}. "
+                    f"Use a shorter path, for example below /tmp: {control}"
+                )
             self.options += ["-o", "ControlPath=" + control]
         self.password = password
         self.control = control

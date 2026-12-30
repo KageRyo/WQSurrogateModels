@@ -47,14 +47,15 @@ API_HOST=0.0.0.0
 API_PORT=8001
 AUTO_PORT=false
 REQUIRE_DATASET_FOR_READINESS=false
-REQUEST_TIMEOUT_MS=10000
 
 # Replace this with the exact WaterMirror web origins in production.
 CORS_ALLOW_ORIGINS=https://water.example.com
 ```
 
 `PROJECT_ROOT` is optional. Set it only when running the installed package with
-`data/` and `models/` outside the working directory. A malformed boolean,
+`data/` and `models/` outside the working directory. `MODEL_DIR` only selects the
+directory of the manifest; artifact paths inside the manifest are relative to
+`PROJECT_ROOT`. A malformed boolean,
 integer, model type, path, or CORS list fails startup with an explicit
 configuration message; it is not silently converted to a different value.
 
@@ -77,8 +78,9 @@ Docker build so their runtime libraries are installed.
 Docker Compose mounts `LOCAL_MODEL_DIR` at `/app/models` and `LOCAL_DATA_DIR`
 at `/app/data`, both read-only. The image runs as the unprivileged UID/GID
 10001. When the mounted files are readable only by their host owner, set
-`CONTAINER_UID=$(id -u)` and `CONTAINER_GID=$(id -g)` in `.env` from an
-unprivileged account instead of widening their permissions. Dependency
+`CONTAINER_UID` and `CONTAINER_GID` in `.env` to the numbers that `id -u` and
+`id -g` print for that unprivileged account instead of widening their
+permissions. Compose does not run `$(...)` in `.env`. Dependency
 installs accept only locked binary distributions, and the application source
 is imported through `/app/src` without running its build backend. Build and
 start the service:
