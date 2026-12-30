@@ -29,6 +29,25 @@ class AssessmentResponseSchema(BaseModel):
     warnings: list[str]
 
 
+class AssessmentRowsResponseSchema(BaseModel):
+    scores: list[float]
+    model_type: ModelTypeEnum
+    latency_ms: float
+
+
+class PercentileResponseSchema(BaseModel):
+    percentile: float
+
+
+class CategoryCountSchema(BaseModel):
+    category: str
+    rating: int = Field(..., description="Number of dataset rows in this category.")
+
+
+class CategoriesResponseSchema(BaseModel):
+    data: list[CategoryCountSchema]
+
+
 class HealthResponseSchema(BaseModel):
     status: str
     message: str
@@ -39,6 +58,15 @@ class HealthResponseSchema(BaseModel):
 class ModelAvailabilitySchema(BaseModel):
     model_type: ModelTypeEnum
     available: bool
+
+
+class ModelSummarySchema(ModelAvailabilitySchema):
+    version: str | None
+
+
+class ModelsResponseSchema(BaseModel):
+    models: list[ModelSummarySchema]
+    default_model: ModelTypeEnum
 
 
 class ReadinessResponseSchema(BaseModel):

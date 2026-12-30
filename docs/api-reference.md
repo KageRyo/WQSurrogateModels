@@ -41,11 +41,13 @@ are never included in this client response.
 
 ### `GET /api/v2/categories`
 
-Returns WQI5 category distribution metadata.
+Returns how many rows of the local dataset fall into each WQI5 category, for example `{"data": [{"category": "Excellent", "rating": 12}, ...]}`. `rating` is the row count.
 
 ### `GET /api/v2/percentile?score=82.5`
 
-Returns percentile information for a supplied score.
+Returns the percentage of dataset scores at or below the supplied score, for example `{"percentile": 83.2}`.
+
+Both endpoints read the `Score` column of the optional `DATASET_FILE`. They return `503` with `dataset_unavailable` when the file is missing, unreadable, or has no numeric `Score` column.
 
 ## Assessment
 
@@ -136,12 +138,13 @@ The supported client-facing error codes are `invalid_assessment_input`,
 `invalid_configuration`, and `internal_error`. HTTP request-schema validation
 also uses this shape with status `422` and `invalid_assessment_input`; field
 details remain available in server-side diagnostics rather than being exposed
-to frontend users.
+to frontend users. The OpenAPI schema at `/openapi.json` lists the error statuses of each endpoint.
 
 ## Request IDs and Structured Logs
 
 Every request receives an `X-Request-ID` response header. Include this value in
 support reports so it can be matched with the backend's JSON stdout logs. The
+header is exposed through CORS, so browser clients can read it too. The
 request logs contain only bounded diagnostic fields: timestamp, request ID,
 method, route, status, latency, selected model type where applicable, and an
 error code for failures. Uploaded CSV contents and raw assessment measurements
