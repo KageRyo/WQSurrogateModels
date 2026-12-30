@@ -89,7 +89,7 @@ ssh -MNf -S /tmp/watermirror-nano-control \
   user@nano-ip
 ```
 
-Pass that socket to `--ssh-control`. The runner asks for sudo credentials once and retains them in memory, not
+Pass that socket to `--ssh-control`; its path may be at most 90 bytes. The runner asks for sudo credentials once and retains them in memory, not
 files or process arguments. It waits for the named sustained-test container
 to finish successfully before building or running research workloads.
 Configure `--wait-container` and `--api-container` for the task-owned containers

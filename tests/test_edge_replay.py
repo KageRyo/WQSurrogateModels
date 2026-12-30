@@ -12,13 +12,25 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
 
 
-def test_ssh_recovery_replaces_socket_left_by_killed_controller(tmp_path, monkeypatch):
+def test_ssh_control_path_that_ssh_cannot_bind_is_rejected():
+    from edge_replay.runner import Remote
+
+    Remote("user@nano", "/tmp/" + "c" * 85, "sudo-secret")
+    with pytest.raises(ValueError, match="SSH control path is 91 bytes"):
+        Remote("user@nano", "/tmp/" + "c" * 86, "sudo-secret")
+
+
+def test_ssh_recovery_replaces_socket_left_by_killed_controller(monkeypatch, request):
     import socket
     import subprocess
+    import tempfile
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
     from edge_replay.runner import Remote
 
-    control = tmp_path / "ssh-control"
+    # pytest's tmp_path can be longer than a socket path may be.
+    directory = tempfile.TemporaryDirectory(dir="/tmp")
+    request.addfinalizer(directory.cleanup)
+    control = Path(directory.name) / "ssh-control"
     sock = socket.socket(socket.AF_UNIX)
     sock.bind(str(control))
     sock.close()
