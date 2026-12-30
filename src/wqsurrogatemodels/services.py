@@ -22,7 +22,7 @@ from .errors import ApplicationError, ErrorCode
 from .model_runtime import ArtifactRuntimeCompatibilityError, validate_artifact_runtime
 from .observability import log_event
 from .schemas import AssessmentRequestSchema, AssessmentResponseSchema
-from .settings import FEATURE_COLUMNS, MODEL_DIR_NAMES, Settings
+from .settings import FEATURE_COLUMNS, MAX_MEASUREMENT, MODEL_DIR_NAMES, Settings
 from .wqi import assess_indicator_quality, categorize_score, direct_wqi5_score
 from .xgboost_artifacts import load_xgboost_pickle
 
@@ -274,7 +274,9 @@ class WaterQualityService:
 
     def _predict(self, model_type: ModelTypeEnum, frame: pd.DataFrame):
         with self._model_lock:
-            return self._load_model(model_type).predict(frame)
+            model = self._load_model(model_type)
+            # scikit-learn refuses to predict zero rows.
+            return model.predict(frame) if len(frame) else []
 
     def list_models(self) -> list[dict]:
         models: list[dict] = [
@@ -353,7 +355,8 @@ class WaterQualityService:
     def _load_csv(self, upload_file: UploadFile) -> pd.DataFrame:
         content = upload_file.file.read()
         try:
-            frame = pd.read_csv(io.BytesIO(content))
+            # Without index_col=False, one extra field per row shifts every column.
+            frame = pd.read_csv(io.BytesIO(content), index_col=False)
         except Exception as exc:
             raise ApplicationError(
                 status_code=400,
@@ -368,54 +371,53 @@ class WaterQualityService:
                 message="The CSV upload must include all required measurement columns.",
             )
         try:
-            frame[FEATURE_COLUMNS] = frame[FEATURE_COLUMNS].apply(pd.to_numeric, errors="raise")
+            measurements = frame[FEATURE_COLUMNS].apply(pd.to_numeric, errors="raise").astype(float)
         except (TypeError, ValueError) as exc:
             raise ApplicationError(
                 status_code=400,
                 code=ErrorCode.INVALID_CSV,
                 message="The CSV upload must contain numeric measurement values.",
             ) from exc
-        return frame
+        # Blank cells are NaN here, and NaN fails the comparison.
+        if not (measurements.abs() <= MAX_MEASUREMENT).all(axis=None):
+            raise ApplicationError(
+                status_code=400,
+                code=ErrorCode.INVALID_CSV,
+                message="Every measurement cell in the CSV upload must contain a finite number.",
+            )
+        return measurements
+
+    def _score_frame(self, frame: pd.DataFrame, model_type: ModelTypeEnum) -> pd.Series:
+        if model_type == ModelTypeEnum.DIRECT_WQI5:
+            scores = [
+                direct_wqi5_score(do=row.DO, bod=row.BOD, nh3n=row.NH3N, ec=row.EC, ss=row.SS)
+                for row in frame.itertuples(index=False)
+            ]
+        else:
+            scores = self._predict(model_type, frame)
+        return pd.Series(scores, dtype=float)
 
     def assess_csv_summary(self, upload_file: UploadFile, model_type: ModelTypeEnum | None = None) -> AssessmentResponseSchema:
         frame = self._load_csv(upload_file)
+        if frame.empty:
+            raise ApplicationError(
+                status_code=400,
+                code=ErrorCode.INVALID_CSV,
+                message="The CSV upload must contain at least one row of measurements.",
+            )
         model_name = model_type or self.settings.default_model
         start = time.perf_counter()
-        if model_name == ModelTypeEnum.DIRECT_WQI5:
-            predictions = frame[FEATURE_COLUMNS].apply(
-                lambda row: direct_wqi5_score(
-                    do=row["DO"],
-                    bod=row["BOD"],
-                    nh3n=row["NH3N"],
-                    ec=row["EC"],
-                    ss=row["SS"],
-                ),
-                axis=1,
-            )
-        else:
-            predictions = pd.Series(self._predict(model_name, frame[FEATURE_COLUMNS]))
+        predictions = self._score_frame(frame, model_name)
         latency_ms = (time.perf_counter() - start) * 1000
         score = float(predictions.mean())
-        representative_record = frame[FEATURE_COLUMNS].mean().to_dict()
+        representative_record = frame.mean().to_dict()
         return self._build_response(score, representative_record, model_name, latency_ms)
 
     def assess_csv_rows(self, upload_file: UploadFile, model_type: ModelTypeEnum | None = None) -> dict:
         frame = self._load_csv(upload_file)
         model_name = model_type or self.settings.default_model
         start = time.perf_counter()
-        if model_name == ModelTypeEnum.DIRECT_WQI5:
-            predictions = frame[FEATURE_COLUMNS].apply(
-                lambda row: direct_wqi5_score(
-                    do=row["DO"],
-                    bod=row["BOD"],
-                    nh3n=row["NH3N"],
-                    ec=row["EC"],
-                    ss=row["SS"],
-                ),
-                axis=1,
-            )
-        else:
-            predictions = pd.Series(self._predict(model_name, frame[FEATURE_COLUMNS]))
+        predictions = self._score_frame(frame, model_name)
         latency_ms = (time.perf_counter() - start) * 1000
         return {
             "scores": [round(float(value), 3) for value in predictions],
