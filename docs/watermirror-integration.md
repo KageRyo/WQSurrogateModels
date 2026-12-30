@@ -33,7 +33,7 @@ WQSurrogateModels is the backend and model repository.
 
 ```json
 {
-  "DO": 7.2,
+  "DO": 96.2,
   "BOD": 2.1,
   "NH3N": 0.3,
   "EC": 450,
@@ -131,7 +131,7 @@ CORS_ALLOW_ORIGINS=http://localhost:8081,https://your-watermirror-domain.com
 - The backend guarantees that `model_type` is always returned as a **plain string** in all responses.
 - Legacy root endpoints continue to function exactly as before (now internally delegate to the v2 service methods).
 - WaterMirror has been updated to call the new `/api/v2/*` paths.
-- When `model_type` is not provided, the backend uses the value from `DEFAULT_MODEL` environment variable (default: `direct_wqi5`).
+- A CSV upload without `model_type` uses the `DEFAULT_MODEL` environment variable (default: `direct_wqi5`). A JSON assessment without `model_type` always uses `direct_wqi5`.
 
 ---
 

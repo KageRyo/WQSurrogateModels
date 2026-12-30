@@ -7,12 +7,83 @@
 
 WQSurrogateModels is a FastAPI backend for WQI5-based water quality assessment. It provides a direct WQI5 formula baseline, surrogate regression models, API endpoints, and scripts for reproducing the experiments.
 
-It provides:
+## Quick Start
 
-- a `direct_wqi5` baseline
-- surrogate regression models
-- `/api/v2/*` endpoints for [WaterMirror](https://github.com/KageRyo/WaterMirror) and other HTTP clients
-- reproducibility scripts and experiment documentation
+You need Git and either [uv](https://docs.astral.sh/uv/getting-started/installation/) or Docker Compose. The default `direct_wqi5` model needs no dataset and no trained model.
+
+```bash
+git clone https://github.com/KageRyo/WQSurrogateModels.git
+cd WQSurrogateModels
+cp .env.example .env
+```
+
+Start the API with uv:
+
+```bash
+uv sync
+uv run python main.py
+```
+
+Or start it with Docker Compose:
+
+```bash
+mkdir -p data
+docker compose up -d --build
+```
+
+Then send one sample from another terminal. `DO` is the saturation percentage, not mg/L.
+
+```bash
+curl http://localhost:8001/api/v2/assessment \
+  -H 'Content-Type: application/json' \
+  -d '{"DO": 96.2, "BOD": 1.5, "NH3N": 0.22, "EC": 171, "SS": 2.6}'
+```
+
+Response, formatted here for reading (`latency_ms` varies):
+
+```json
+{
+  "score": 89.542,
+  "category": "Excellent",
+  "rating_range": "85 < WQI5 ≤ 100",
+  "model_type": "direct_wqi5",
+  "latency_ms": 0.079,
+  "assessment": {
+    "DO": "Good",
+    "BOD": "Good",
+    "NH3N": "Fair",
+    "EC": "Good",
+    "SS": "Good"
+  },
+  "warnings": []
+}
+```
+
+Interactive API documentation is at <http://localhost:8001/docs>. Stop the containers with `docker compose down`.
+
+Run the tests:
+
+```bash
+uv sync --extra dev
+uv run pytest
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["WaterMirror or another HTTP client"] -->|"JSON or CSV"| api["FastAPI /api/v2"]
+    api --> validate{"Input valid?"}
+    validate -->|no| error["400 or 422 error"]
+    validate -->|yes| select{"model_type"}
+    select -->|direct_wqi5| formula["WQI5 formula"]
+    select -->|"lr, mpr, svm, rf, xgboost, lightgbm"| check{"Local artifact matches the manifest: SHA-256 and package versions?"}
+    check -->|no| unavailable["503 model_unavailable"]
+    check -->|yes| surrogate["Surrogate model, loaded once"]
+    formula --> result["Score, category, indicator ratings, range warnings"]
+    surrogate --> result
+    result --> client
+```
 
 ## Relationship with the Companion Repository
 
@@ -39,97 +110,29 @@ This project is part of a two-repository system:
 - `missing-indicator experiment`: an experiment that evaluates model behavior when one or more indicators are unavailable. Complete-input artifacts are not incomplete-input models.
 - `107-window stress test`: a repository-specific synthetic perturbation analysis over consecutive external hold-out windows. It is not cross-validation.
 
-## Architecture
+## Configuration
 
-```mermaid
-flowchart LR
-    A[WaterMirror user input or CSV upload] --> B[WaterMirror frontend]
-    B --> C[POST /api/v2/assessment or /api/v2/assessment/csv/summary]
-    C --> D[WQSurrogateModels FastAPI service]
-    D --> E[Input validation and assessment warnings]
-    E --> F{Model selection}
-    F --> G[direct_wqi5 baseline]
-    F --> H[Surrogate regressors: lr mpr svm rf xgboost lightgbm]
-    G --> I[WQI5 score category rating range]
-    H --> I
-    I --> J[Result payload]
-    J --> B
-```
+The API reads `.env` once at startup. An invalid value, such as a non-integer `API_PORT` or an unknown `DEFAULT_MODEL`, stops the startup with a message that names the variable. The most used variables are:
 
-## Environment
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DEFAULT_MODEL` | `direct_wqi5` | Model for CSV uploads that do not name one, and the model that readiness checks |
+| `API_HOST`, `API_PORT` | `0.0.0.0`, `8001` | Listening address |
+| `AUTO_PORT` | `false` | If the port is taken, `false` stops with an error and `true` tries the next ports |
+| `CORS_ALLOW_ORIGINS` | `*` | Comma-separated browser origins; list them outside local development |
+| `DATASET_FILE` | `dataV1.csv` | Local dataset in `data/`, used only by the percentile and category endpoints |
 
-Copy `.env.example` to `.env` and adjust values if needed.
+See [Production Backend Deployment](docs/production-backend-deployment.md) for the Docker mounts and the remaining variables.
+
+## Surrogate Model Libraries
+
+The base install covers `direct_wqi5` and the scikit-learn models. XGBoost and LightGBM are optional:
 
 ```bash
-cp .env.example .env
+uv sync --extra models
 ```
 
-Key variables:
-
-- `MODEL_DIR=models`
-- `DEFAULT_MODEL=direct_wqi5`
-- `API_HOST=0.0.0.0`
-- `API_PORT=8001`
-- `AUTO_PORT=false`
-- `CORS_ALLOW_ORIGINS=*` (use a comma-separated allowlist outside local development)
-- `DATASET_FILE=dataV1.csv` (expects `data/dataV1.csv`; place downloaded and
-  processed data in the ignored `data/` directory)
-
-Runtime configuration is parsed once at process startup. Invalid values such as
-a non-integer `API_PORT`, an unknown `DEFAULT_MODEL`, or malformed booleans
-cause a clear startup failure rather than being silently coerced.
-
-## Install
-
-`uv` is the recommended tool for local Python development. It reads the project dependencies from `pyproject.toml` and manages the project virtual environment for you.
-
-For the API with the `direct_wqi5` baseline:
-
-```bash
-uv sync
-```
-
-For development and tests:
-
-```bash
-uv sync --extra dev
-uv run pytest
-```
-
-To enable the full set of optional surrogate model libraries (`xgboost` and `lightgbm`) as well:
-
-```bash
-uv sync --extra dev --extra models
-```
-
-Run the backend through the project environment:
-
-```bash
-uv run python main.py
-```
-
-`uv sync` creates `.venv` automatically. This repository commits `uv.lock` so dependency resolution is reproducible across machines. When dependencies change, update the lockfile with `uv lock` and commit it with the dependency change.
-
-`pip` remains supported for environments that do not use `uv`:
-
-```bash
-pip install .
-pip install -e ".[dev]"
-```
-
-Local or externally provided scikit-learn surrogate artifacts should be loaded
-with the exact runtime versions recorded in
-[`models/production_model_manifest.json`](models/production_model_manifest.json).
-The base install supports `direct_wqi5` and scikit-learn artifacts such as
-Random Forest; install `xgboost` or `lightgbm` extras only for artifacts that
-need them. See [Production Artifact and ARM64 Runtime](docs/edge-runtime.md)
-for the compatibility matrix and deployment commands.
-
-To also enable the full set of surrogate models with `pip`:
-
-```bash
-pip install -e ".[dev,models]"
-```
+Without uv, use `pip install .` or `pip install ".[models]"` and then `python main.py`. Artifacts must be loaded with the exact library versions in [`models/production_model_manifest.json`](models/production_model_manifest.json); [Production Artifact and ARM64 Runtime](docs/edge-runtime.md) has the compatibility matrix. `uv.lock` is committed, so commit it together with any dependency change.
 
 ## Local Inference Artifacts
 
@@ -159,40 +162,11 @@ generated results, experiment configurations, reproducibility scripts, and
 repository-only tests are excluded. See [PyPI Package Boundary](docs/pypi-package.md)
 for the complete inclusion policy.
 
-## Run
-
-```bash
-uv run python main.py
-```
-
-If the project was installed with `pip` instead, run `python main.py` from the repository root.
-
-If `API_PORT` is already occupied, the default behavior is to fail fast with a clearer error message. For local development, you can opt in to automatic fallback ports:
-
-```env
-AUTO_PORT=true
-```
-
-With `AUTO_PORT=true`, the server tries `API_PORT` first and then scans upward (`8002`, `8003`, ...) until it finds a free port.
-
 ## API
 
-Primary endpoints live under `/api/v2/*`.
+The primary endpoints live under `/api/v2/*`; the [API reference](docs/api-reference.md) describes requests, responses and error codes. `GET /api/v2/models` shows which models are available. Asking for a surrogate model without its local artifact returns `503` with `model_unavailable`.
 
-`GET /api/v2/health` exposes the canonical backend `version`. `GET
-/api/v2/models` reports model availability and version metadata without exposing
-local artifact paths. See the [API reference](docs/api-reference.md) for the
-complete response contracts.
-
-### Quick example
-
-`POST /api/v2/assessment`
-
-```json
-{ "DO": 7.2, "BOD": 2.1, "NH3N": 0.3, "EC": 450, "SS": 12, "model_type": "lightgbm" }
-```
-
-Legacy compatibility endpoints such as `POST /predict`, `POST /score/total/`, and `GET /status` are retained but deprecated.
+Legacy endpoints such as `POST /predict`, `POST /score/total/`, and `GET /status` still work but are deprecated.
 
 ## Documentation
 
