@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import socket
 import sys
 from pathlib import Path
 
@@ -61,6 +62,7 @@ def test_settings_from_environment_parses_supported_runtime_values(tmp_path: Pat
     [
         ("DEFAULT_MODEL", "unknown", "DEFAULT_MODEL must be one of"),
         ("API_PORT", "not-a-port", "API_PORT must be an integer"),
+        ("API_PORT", "65536", "API_PORT must be at most 65535"),
         ("REQUEST_TIMEOUT_MS", "0", "REQUEST_TIMEOUT_MS must be at least 1"),
         ("CORS_ALLOW_ORIGINS", " , ", "CORS_ALLOW_ORIGINS must include"),
         ("MODEL_DIR", "", "MODEL_DIR must not be empty"),
@@ -69,6 +71,27 @@ def test_settings_from_environment_parses_supported_runtime_values(tmp_path: Pat
 def test_settings_from_environment_rejects_invalid_values(name: str, value: str, message: str):
     with pytest.raises(SettingsConfigurationError, match=message):
         Settings.from_environment({name: value})
+
+
+def test_only_an_occupied_port_counts_as_unavailable():
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+
+        assert main.is_port_available("127.0.0.1", port) is False
+        # An address of another machine: the port is not the problem.
+        assert main.is_port_available("203.0.113.9", port) is True
+
+
+def test_automatic_port_search_stops_at_the_last_valid_port(monkeypatch: pytest.MonkeyPatch):
+    tried = []
+    monkeypatch.setattr(main, "is_port_available", lambda host, port: tried.append(port))
+
+    with pytest.raises(SystemExit):
+        main.resolve_port(Settings(api_host="127.0.0.1", api_port=65534, auto_port=True))
+
+    assert max(tried) == 65535
 
 
 def test_resolve_port_uses_configured_port_when_available(monkeypatch: pytest.MonkeyPatch):

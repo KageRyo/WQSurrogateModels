@@ -1,3 +1,4 @@
+import errno
 import socket
 import sys
 
@@ -5,7 +6,7 @@ import uvicorn
 from loguru import logger
 
 from wqsurrogatemodels.api import app
-from wqsurrogatemodels.settings import Settings
+from wqsurrogatemodels.settings import MAX_PORT, Settings
 
 
 def setup_logging() -> None:
@@ -26,8 +27,9 @@ def is_port_available(host: str, port: int) -> bool:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind((host, port))
-        except OSError:
-            return False
+        except OSError as exc:
+            # A wrong host or a missing permission is not a busy port; uvicorn reports it.
+            return exc.errno != errno.EADDRINUSE
     return True
 
 
@@ -43,7 +45,8 @@ def resolve_port(settings: Settings, max_attempts: int = 100) -> int:
         )
         raise SystemExit(1)
 
-    for candidate_port in range(settings.api_port + 1, settings.api_port + max_attempts + 1):
+    last_port = min(settings.api_port + max_attempts, MAX_PORT)
+    for candidate_port in range(settings.api_port + 1, last_port + 1):
         if is_port_available(settings.api_host, candidate_port):
             logger.warning(
                 f"Port {settings.api_port} is already in use on {settings.api_host}; "
