@@ -152,6 +152,9 @@ def _parse_bool_value(env: Mapping[str, str], name: str, default: bool) -> bool:
 
 FEATURE_COLUMNS = ["DO", "BOD", "NH3N", "EC", "SS"]
 
+# The tree models convert measurements to float32 and fail on anything larger.
+MAX_MEASUREMENT = 3.4e38
+
 MODEL_DIR_NAMES: dict[ModelTypeEnum, str] = {
     ModelTypeEnum.LR: "LR",
     ModelTypeEnum.MPR: "MPR",

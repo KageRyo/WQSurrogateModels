@@ -120,7 +120,9 @@ def load_production_manifest(manifest_path: Path) -> ProductionModelManifest:
         raw_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise ArtifactValidationError("Production model manifest is missing.") from exc
-    except json.JSONDecodeError as exc:
+    except OSError as exc:
+        raise ArtifactValidationError("Production model manifest cannot be read.") from exc
+    except ValueError as exc:
         raise _manifest_error("file is not valid JSON.") from exc
 
     if not isinstance(raw_manifest, dict):
@@ -180,7 +182,13 @@ def validate_artifact(project_root: Path, artifact: ProductionArtifact) -> Path:
     path = artifact_path(project_root, artifact)
     if not path.is_file():
         raise ArtifactValidationError(f"Production artifact for {artifact.model_type.value} is missing.")
-    if sha256_file(path) != artifact.sha256:
+    try:
+        checksum = sha256_file(path)
+    except OSError as exc:
+        raise ArtifactValidationError(
+            f"Production artifact for {artifact.model_type.value} cannot be read."
+        ) from exc
+    if checksum != artifact.sha256:
         raise ArtifactValidationError(
             f"Production artifact checksum does not match the manifest for {artifact.model_type.value}."
         )
