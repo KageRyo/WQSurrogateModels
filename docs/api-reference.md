@@ -41,11 +41,13 @@ are never included in this client response.
 
 ### `GET /api/v2/categories`
 
-Returns WQI5 category distribution metadata.
+Returns how many rows of the local dataset fall into each WQI5 category, for example `{"data": [{"category": "Excellent", "rating": 12}, ...]}`. `rating` is the row count.
 
 ### `GET /api/v2/percentile?score=82.5`
 
-Returns percentile information for a supplied score.
+Returns the percentage of dataset scores at or below the supplied score, for example `{"percentile": 83.2}`.
+
+Both endpoints read the `Score` column of the optional `DATASET_FILE`. They return `503` with `dataset_unavailable` when the file is missing, unreadable, or has no numeric `Score` column.
 
 ## Assessment
 
@@ -94,6 +96,8 @@ Example response:
 }
 ```
 
+All five measurements are required and must be finite numbers. A missing value, `NaN`, `Infinity`, or a number larger than `3.4e38` returns `422` with `invalid_assessment_input`. `DO` is the saturation percentage, not mg/L. A value outside the recommended range is still scored and is listed in `warnings`.
+
 ### `POST /api/v2/assessment/csv/summary`
 
 Accepts a CSV upload and returns a summary assessment.
@@ -104,6 +108,8 @@ Expected CSV header:
 DO,BOD,NH3N,EC,SS
 ```
 
+Every row needs a finite number in all five columns. A blank or non-numeric cell returns `400` with `invalid_csv` for the whole file, and so does a summary request for a file without data rows. Other columns are ignored.
+
 The optional multipart form field `model_type` uses one of the documented model
 type values. If omitted, the configured backend default is used.
 
@@ -112,7 +118,7 @@ type values. If omitted, the configured backend default is used.
 Accepts a CSV upload and returns per-row results.
 
 The response contains `scores` (one value per CSV row), `model_type`, and
-`latency_ms`.
+`latency_ms`. A file with only the header returns an empty `scores` list.
 
 ## Error Responses
 
@@ -132,12 +138,13 @@ The supported client-facing error codes are `invalid_assessment_input`,
 `invalid_configuration`, and `internal_error`. HTTP request-schema validation
 also uses this shape with status `422` and `invalid_assessment_input`; field
 details remain available in server-side diagnostics rather than being exposed
-to frontend users.
+to frontend users. The OpenAPI schema at `/openapi.json` lists the error statuses of each endpoint.
 
 ## Request IDs and Structured Logs
 
 Every request receives an `X-Request-ID` response header. Include this value in
 support reports so it can be matched with the backend's JSON stdout logs. The
+header is exposed through CORS, so browser clients can read it too. The
 request logs contain only bounded diagnostic fields: timestamp, request ID,
 method, route, status, latency, selected model type where applicable, and an
 error code for failures. Uploaded CSV contents and raw assessment measurements

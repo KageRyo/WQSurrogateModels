@@ -9,6 +9,14 @@ def clamp_score(value: float) -> float:
     return max(0.0, min(100.0, float(value)))
 
 
+def _exp(value: float) -> float:
+    """Return infinity on overflow, where the BOD and EC sub-indices reach zero."""
+    try:
+        return math.exp(value)
+    except OverflowError:
+        return math.inf
+
+
 def direct_wqi5_score(do: float, bod: float, nh3n: float, ec: float, ss: float) -> float:
     qi_do = (
         -0.08841347
@@ -18,10 +26,11 @@ def direct_wqi5_score(do: float, bod: float, nh3n: float, ec: float, ss: float) 
         - (1.5216e-5 * (do**4))
         + (4.545e-8 * (do**5))
     )
-    qi_bod = 1123.6 / (1 + (9.99 * math.exp(0.2 * bod)))
-    qi_nh3n = 9.79 + (56.76 / (nh3n + 0.6236888))
+    qi_bod = 1123.6 / (1 + (9.99 * _exp(0.2 * bod)))
+    nh3n_divisor = nh3n + 0.6236888
+    qi_nh3n = 9.79 + (56.76 / nh3n_divisor if nh3n_divisor else math.inf)
     qi_ss = 100.1 - (2.433 * ss) + (2.282e-2 * (ss**2)) - (7.90e-5 * (ss**3))
-    qi_ec = 101.7 / (1 + (0.0062 * math.exp(8.32e-3 * ec)))
+    qi_ec = 101.7 / (1 + (0.0062 * _exp(8.32e-3 * ec)))
     return round(sum(clamp_score(q) for q in [qi_do, qi_bod, qi_nh3n, qi_ec, qi_ss]) / 5.0, 3)
 
 
